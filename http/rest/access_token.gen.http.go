@@ -54,3 +54,12 @@ func (s *AccessTokenSvc) Revoke(ctx context.Context, req *token.RevokeRequest) (
 	}
 	return &out, nil
 }
+
+// Reveal POST /api/access_tokens/reveal。
+func (s *AccessTokenSvc) Reveal(ctx context.Context, req *token.RevealRequest) (*token.RevealResponse, error) {
+	var out token.RevealResponse
+	if err := s.C.Do(ctx, http.MethodPost, "/api/access_tokens/reveal", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

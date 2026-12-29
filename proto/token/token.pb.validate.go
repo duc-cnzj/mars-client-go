@@ -997,3 +997,218 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = RevokeResponseValidationError{}
+
+// Validate checks the field values on RevealRequest with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *RevealRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RevealRequest with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in RevealRequestMultiError, or
+// nil if none found.
+func (m *RevealRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RevealRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if m.GetId() <= 0 {
+		err := RevealRequestValidationError{
+			field:  "Id",
+			reason: "value must be greater than 0",
+		}
+		if !all {
+			return err
+		}
+		errors = append(errors, err)
+	}
+
+	if len(errors) > 0 {
+		return RevealRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// RevealRequestMultiError is an error wrapping multiple validation errors
+// returned by RevealRequest.ValidateAll() if the designated constraints
+// aren't met.
+type RevealRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RevealRequestMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RevealRequestMultiError) AllErrors() []error { return m }
+
+// RevealRequestValidationError is the validation error returned by
+// RevealRequest.Validate if the designated constraints aren't met.
+type RevealRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RevealRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RevealRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RevealRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RevealRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RevealRequestValidationError) ErrorName() string { return "RevealRequestValidationError" }
+
+// Error satisfies the builtin error interface
+func (e RevealRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRevealRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RevealRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RevealRequestValidationError{}
+
+// Validate checks the field values on RevealResponse with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *RevealResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RevealResponse with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in RevealResponseMultiError,
+// or nil if none found.
+func (m *RevealResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RevealResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Id
+
+	// no validation rules for Token
+
+	if len(errors) > 0 {
+		return RevealResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// RevealResponseMultiError is an error wrapping multiple validation errors
+// returned by RevealResponse.ValidateAll() if the designated constraints
+// aren't met.
+type RevealResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RevealResponseMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RevealResponseMultiError) AllErrors() []error { return m }
+
+// RevealResponseValidationError is the validation error returned by
+// RevealResponse.Validate if the designated constraints aren't met.
+type RevealResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RevealResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RevealResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RevealResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RevealResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RevealResponseValidationError) ErrorName() string { return "RevealResponseValidationError" }
+
+// Error satisfies the builtin error interface
+func (e RevealResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRevealResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RevealResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RevealResponseValidationError{}

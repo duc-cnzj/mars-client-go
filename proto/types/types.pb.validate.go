@@ -1912,6 +1912,8 @@ func (m *AccessTokenModel) validate(all bool) error {
 
 	var errors []error
 
+	// no validation rules for Id
+
 	// no validation rules for Token
 
 	// no validation rules for Email

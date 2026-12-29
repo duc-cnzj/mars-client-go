@@ -42,7 +42,7 @@ const (
 	EventActionType_Exec EventActionType = 10
 	// 强制删除 pod
 	EventActionType_ForceDeletePod EventActionType = 11
-	// 查看敏感配置明文（settings reveal）
+	// 查看明文（敏感配置 settings reveal / 访问令牌 token reveal）
 	EventActionType_Reveal EventActionType = 12
 	// 内置管理员登录失败审计（用户名/密码错误或达到失败上限被限流）
 	EventActionType_LoginFailed EventActionType = 13
@@ -1614,14 +1614,18 @@ func (x *ProjectModel) GetDeletedAt() string {
 }
 
 type AccessTokenModel struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	Token      string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	Email      string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
-	ExpiredAt  string                 `protobuf:"bytes,3,opt,name=expired_at,json=expiredAt,proto3" json:"expired_at,omitempty"`
-	Usage      string                 `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
-	LastUsedAt string                 `protobuf:"bytes,5,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
-	IsDeleted  bool                   `protobuf:"varint,6,opt,name=is_deleted,json=isDeleted,proto3" json:"is_deleted,omitempty"`
-	IsExpired  bool                   `protobuf:"varint,7,opt,name=is_expired,json=isExpired,proto3" json:"is_expired,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id 是令牌主键：列表接口只返回打码 token，前端/调用方凭 id 调 Reveal 获取明文。
+	Id int32 `protobuf:"varint,9,opt,name=id,proto3" json:"id,omitempty"`
+	// token 在列表/续租等响应中为打码值（如 xxxx****xxxx），明文须经 Reveal 接口按需获取；
+	// 仅 Grant（刚签发）响应返回完整值便于首次下发。
+	Token      string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	Email      string `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	ExpiredAt  string `protobuf:"bytes,3,opt,name=expired_at,json=expiredAt,proto3" json:"expired_at,omitempty"`
+	Usage      string `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
+	LastUsedAt string `protobuf:"bytes,5,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	IsDeleted  bool   `protobuf:"varint,6,opt,name=is_deleted,json=isDeleted,proto3" json:"is_deleted,omitempty"`
+	IsExpired  bool   `protobuf:"varint,7,opt,name=is_expired,json=isExpired,proto3" json:"is_expired,omitempty"`
 	// name：创建人显示名（签发时从用户 user_info 快照）。可能为空（历史令牌/旧数据），
 	// 前端展示回退到 email，避免空串。
 	Name          string `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`
@@ -1660,6 +1664,13 @@ func (x *AccessTokenModel) ProtoReflect() protoreflect.Message {
 // Deprecated: Use AccessTokenModel.ProtoReflect.Descriptor instead.
 func (*AccessTokenModel) Descriptor() ([]byte, []int) {
 	return file_proto_types_types_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AccessTokenModel) GetId() int32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
 }
 
 func (x *AccessTokenModel) GetToken() string {
@@ -2047,8 +2058,9 @@ const file_proto_types_types_proto_rawDesc = "" +
 	"\n" +
 	"updated_at\x18e \x01(\tR\tupdatedAt\x12\x1d\n" +
 	"\n" +
-	"deleted_at\x18f \x01(\tR\tdeletedAt\"\xc4\x02\n" +
-	"\x10AccessTokenModel\x12\x14\n" +
+	"deleted_at\x18f \x01(\tR\tdeletedAt\"\xd4\x02\n" +
+	"\x10AccessTokenModel\x12\x0e\n" +
+	"\x02id\x18\t \x01(\x05R\x02id\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1d\n" +
 	"\n" +

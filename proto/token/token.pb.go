@@ -13,6 +13,7 @@ import (
 
 	types "github.com/duc-cnzj/mars-client-go/v6/proto/types"
 	_ "github.com/envoyproxy/protoc-gen-validate/validate"
+	_ "github.com/google/gnostic/openapiv3"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -444,11 +445,107 @@ func (*RevokeResponse) Descriptor() ([]byte, []int) {
 	return file_proto_token_token_proto_rawDescGZIP(), []int{7}
 }
 
+type RevealRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int32                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevealRequest) Reset() {
+	*x = RevealRequest{}
+	mi := &file_proto_token_token_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevealRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevealRequest) ProtoMessage() {}
+
+func (x *RevealRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_token_token_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevealRequest.ProtoReflect.Descriptor instead.
+func (*RevealRequest) Descriptor() ([]byte, []int) {
+	return file_proto_token_token_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RevealRequest) GetId() int32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+type RevealResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int32                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevealResponse) Reset() {
+	*x = RevealResponse{}
+	mi := &file_proto_token_token_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevealResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevealResponse) ProtoMessage() {}
+
+func (x *RevealResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_token_token_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevealResponse.ProtoReflect.Descriptor instead.
+func (*RevealResponse) Descriptor() ([]byte, []int) {
+	return file_proto_token_token_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RevealResponse) GetId() int32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *RevealResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
 var File_proto_token_token_proto protoreflect.FileDescriptor
 
 const file_proto_token_token_proto_rawDesc = "" +
 	"\n" +
-	"\x17proto/token/token.proto\x12\x05token\x1a\x1cgoogle/api/annotations.proto\x1a\x17validate/validate.proto\x1a\x17proto/types/types.proto\"\xa1\x01\n" +
+	"\x17proto/token/token.proto\x12\x05token\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1copenapi/v3/annotations.proto\x1a\x17validate/validate.proto\x1a\x17proto/types/types.proto\"\xa1\x01\n" +
 	"\vListRequest\x12\x17\n" +
 	"\x04page\x18\x01 \x01(\x05H\x00R\x04page\x88\x01\x01\x12 \n" +
 	"\tpage_size\x18\x02 \x01(\x05H\x01R\bpageSize\x88\x01\x01\x12\x16\n" +
@@ -475,12 +572,18 @@ const file_proto_token_token_proto_rawDesc = "" +
 	"\x05token\x18\x01 \x01(\v2\x17.types.AccessTokenModelR\x05token\".\n" +
 	"\rRevokeRequest\x12\x1d\n" +
 	"\x05token\x18\x01 \x01(\tB\a\xfaB\x04r\x02 \x01R\x05token\"\x10\n" +
-	"\x0eRevokeResponse2\xe3\x02\n" +
+	"\x0eRevokeResponse\",\n" +
+	"\rRevealRequest\x12\x1b\n" +
+	"\x02id\x18\x01 \x01(\x05B\v\xe2A\x01\x02\xfaB\x04\x1a\x02 \x00R\x02id\"6\n" +
+	"\x0eRevealResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x05R\x02id\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token2\x85\x04\n" +
 	"\vAccessToken\x12K\n" +
 	"\x04List\x12\x12.token.ListRequest\x1a\x13.token.ListResponse\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/api/access_tokens\x12Q\n" +
 	"\x05Grant\x12\x13.token.GrantRequest\x1a\x14.token.GrantResponse\"\x1d\x82\xd3\xe4\x93\x02\x17:\x01*\"\x12/api/access_tokens\x12Y\n" +
 	"\x05Lease\x12\x13.token.LeaseRequest\x1a\x14.token.LeaseResponse\"%\x82\xd3\xe4\x93\x02\x1f:\x01*\x1a\x1a/api/access_tokens/{token}\x12Y\n" +
-	"\x06Revoke\x12\x14.token.RevokeRequest\x1a\x15.token.RevokeResponse\"\"\x82\xd3\xe4\x93\x02\x1c*\x1a/api/access_tokens/{token}B3Z1github.com/duc-cnzj/mars/api/v6/proto/token;tokenb\x06proto3"
+	"\x06Revoke\x12\x14.token.RevokeRequest\x1a\x15.token.RevokeResponse\"\"\x82\xd3\xe4\x93\x02\x1c*\x1a/api/access_tokens/{token}\x12\x9f\x01\n" +
+	"\x06Reveal\x12\x14.token.RevealRequest\x1a\x15.token.RevealResponse\"h\xbaGA\x12?查看访问令牌明文值（本人或管理员，带审计）\x82\xd3\xe4\x93\x02\x1e:\x01*\"\x19/api/access_tokens/revealB3Z1github.com/duc-cnzj/mars/api/v6/proto/token;tokenb\x06proto3"
 
 var (
 	file_proto_token_token_proto_rawDescOnce sync.Once
@@ -494,7 +597,7 @@ func file_proto_token_token_proto_rawDescGZIP() []byte {
 	return file_proto_token_token_proto_rawDescData
 }
 
-var file_proto_token_token_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_proto_token_token_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_proto_token_token_proto_goTypes = []any{
 	(*ListRequest)(nil),            // 0: token.ListRequest
 	(*ListResponse)(nil),           // 1: token.ListResponse
@@ -504,25 +607,29 @@ var file_proto_token_token_proto_goTypes = []any{
 	(*LeaseResponse)(nil),          // 5: token.LeaseResponse
 	(*RevokeRequest)(nil),          // 6: token.RevokeRequest
 	(*RevokeResponse)(nil),         // 7: token.RevokeResponse
-	(*types.AccessTokenModel)(nil), // 8: types.AccessTokenModel
+	(*RevealRequest)(nil),          // 8: token.RevealRequest
+	(*RevealResponse)(nil),         // 9: token.RevealResponse
+	(*types.AccessTokenModel)(nil), // 10: types.AccessTokenModel
 }
 var file_proto_token_token_proto_depIdxs = []int32{
-	8, // 0: token.ListResponse.items:type_name -> types.AccessTokenModel
-	8, // 1: token.GrantResponse.token:type_name -> types.AccessTokenModel
-	8, // 2: token.LeaseResponse.token:type_name -> types.AccessTokenModel
-	0, // 3: token.AccessToken.List:input_type -> token.ListRequest
-	2, // 4: token.AccessToken.Grant:input_type -> token.GrantRequest
-	4, // 5: token.AccessToken.Lease:input_type -> token.LeaseRequest
-	6, // 6: token.AccessToken.Revoke:input_type -> token.RevokeRequest
-	1, // 7: token.AccessToken.List:output_type -> token.ListResponse
-	3, // 8: token.AccessToken.Grant:output_type -> token.GrantResponse
-	5, // 9: token.AccessToken.Lease:output_type -> token.LeaseResponse
-	7, // 10: token.AccessToken.Revoke:output_type -> token.RevokeResponse
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	10, // 0: token.ListResponse.items:type_name -> types.AccessTokenModel
+	10, // 1: token.GrantResponse.token:type_name -> types.AccessTokenModel
+	10, // 2: token.LeaseResponse.token:type_name -> types.AccessTokenModel
+	0,  // 3: token.AccessToken.List:input_type -> token.ListRequest
+	2,  // 4: token.AccessToken.Grant:input_type -> token.GrantRequest
+	4,  // 5: token.AccessToken.Lease:input_type -> token.LeaseRequest
+	6,  // 6: token.AccessToken.Revoke:input_type -> token.RevokeRequest
+	8,  // 7: token.AccessToken.Reveal:input_type -> token.RevealRequest
+	1,  // 8: token.AccessToken.List:output_type -> token.ListResponse
+	3,  // 9: token.AccessToken.Grant:output_type -> token.GrantResponse
+	5,  // 10: token.AccessToken.Lease:output_type -> token.LeaseResponse
+	7,  // 11: token.AccessToken.Revoke:output_type -> token.RevokeResponse
+	9,  // 12: token.AccessToken.Reveal:output_type -> token.RevealResponse
+	8,  // [8:13] is the sub-list for method output_type
+	3,  // [3:8] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_proto_token_token_proto_init() }
@@ -537,7 +644,7 @@ func file_proto_token_token_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_token_token_proto_rawDesc), len(file_proto_token_token_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
