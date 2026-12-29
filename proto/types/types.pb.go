@@ -40,9 +40,9 @@ const (
 	EventActionType_CancelDeploy EventActionType = 9
 	// SDK 执行命令
 	EventActionType_Exec EventActionType = 10
-	// 强制删除 pod
+	// 强制重启 Pod（强制删除 pod 交控制器重建）
 	EventActionType_ForceDeletePod EventActionType = 11
-	// 查看明文（敏感配置 settings reveal / 访问令牌 token reveal）
+	// 查看敏感信息（敏感配置 settings reveal / 访问令牌 token reveal）
 	EventActionType_Reveal EventActionType = 12
 	// 内置管理员登录失败审计（用户名/密码错误或达到失败上限被限流）
 	EventActionType_LoginFailed EventActionType = 13

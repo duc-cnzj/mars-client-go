@@ -983,7 +983,7 @@ type ForceDeletePodRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Namespace string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Pod       string                 `protobuf:"bytes,2,opt,name=pod,proto3" json:"pod,omitempty"`
-	// 优雅终止宽限期（秒）；0 表示立即强制删除，等价 kubectl delete --force。
+	// 优雅终止宽限期（秒）；0 表示立即强制删除（强制重启 Pod），等价 kubectl delete --force。
 	GracePeriodSeconds int64 `protobuf:"varint,3,opt,name=grace_period_seconds,json=gracePeriodSeconds,proto3" json:"grace_period_seconds,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -1201,7 +1201,7 @@ const file_proto_container_container_proto_rawDesc = "" +
 	"\vIsPodExists\x12\x1d.container.IsPodExistsRequest\x1a\x1e.container.IsPodExistsResponse\":\xbaG\x12\x12\x10pod 是否存在\x82\xd3\xe4\x93\x02\x1f:\x01*\"\x1a/api/containers/pod_exists\x12\xaa\x01\n" +
 	"\fContainerLog\x12\x15.container.LogRequest\x1a\x16.container.LogResponse\"k\xbaG\x13\x12\x11查看 pod 日志\x82\xd3\xe4\x93\x02O\x12M/api/containers/namespaces/{namespace}/pods/{pod}/containers/{container}/logs\x12\xc6\x01\n" +
 	"\x12StreamContainerLog\x12\x15.container.LogRequest\x1a\x16.container.LogResponse\"\x7f\xbaG \x12\x1estream 方式查看 pod 日志\x82\xd3\xe4\x93\x02V\x12T/api/containers/namespaces/{namespace}/pods/{pod}/containers/{container}/stream_logs0\x01\x12\xb5\x01\n" +
-	"\x0eForceDeletePod\x12 .container.ForceDeletePodRequest\x1a!.container.ForceDeletePodResponse\"^\xbaG\x12\x12\x10强制删除 pod\x82\xd3\xe4\x93\x02C:\x01*\">/api/containers/namespaces/{namespace}/pods/{pod}/force_deleteB;Z9github.com/duc-cnzj/mars/api/v6/proto/container;containerb\x06proto3"
+	"\x0eForceDeletePod\x12 .container.ForceDeletePodRequest\x1a!.container.ForceDeletePodResponse\"^\xbaG\x12\x12\x10强制重启 Pod\x82\xd3\xe4\x93\x02C:\x01*\">/api/containers/namespaces/{namespace}/pods/{pod}/force_deleteB;Z9github.com/duc-cnzj/mars/api/v6/proto/container;containerb\x06proto3"
 
 var (
 	file_proto_container_container_proto_rawDescOnce sync.Once
