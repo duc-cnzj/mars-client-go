@@ -123,7 +123,7 @@ func TestStreamErrorFromEnvelope_BadJSON(t *testing.T) {
 
 // openStream 流建立 401 自动刷新 -------------------------------------------------
 
-// 流建立请求 401 → WithTokenAutoRefresh 刷新 token 后重试一次（与 unary 对齐）。
+// 流建立请求 401 → WithAuth 默认开启的自动续期刷新 token 后重试一次（与 unary 对齐）。
 func TestOpenStream_401_AutoRefreshRetries(t *testing.T) {
 	var calls int
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -190,18 +190,19 @@ func TestOpenStream_401_RefreshLoginFails(t *testing.T) {
 	}
 }
 
-// 流建立 401 但未开启 autoRefresh：直接还原 Unauthenticated 错误。
+// 流建立 401 且未配置 WithAuth（WithBearerToken 无凭据可续期）：直接还原 Unauthenticated 错误。
 func TestOpenStream_401_NoAutoRefresh_ReturnsError(t *testing.T) {
+	var loginCalls int
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/auth/login":
-			_, _ = w.Write([]byte(`{"token":"tok1"}`)) // 构造期成功
+			loginCalls++
 		case "/api/x":
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"code":16,"message":"token expired"}`))
 		}
 	})
-	cli, err := NewClient(srv.URL, WithAuth("admin", "123456"))
+	cli, err := NewClient(srv.URL, WithBearerToken("tok1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +210,9 @@ func TestOpenStream_401_NoAutoRefresh_ReturnsError(t *testing.T) {
 	_, err = cli.openStream(context.Background(), http.MethodGet, "/api/x", &namespace.ListRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("code = %v, want Unauthenticated", status.Code(err))
+	}
+	if loginCalls != 0 {
+		t.Fatalf("loginCalls = %d, want 0（无凭据不应触发续期登录）", loginCalls)
 	}
 }
 

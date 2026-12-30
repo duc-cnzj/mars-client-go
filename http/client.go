@@ -12,7 +12,6 @@
 //	cli, err := http.NewClient(
 //	    "http://localhost:4000",
 //	    http.WithAuth("admin", "password"),
-//	    http.WithTokenAutoRefresh(),
 //	)
 //	ns, err := cli.Namespace().Create(ctx, &namespace.CreateRequest{...})
 //
@@ -52,8 +51,11 @@ type Client struct {
 
 	username, password string
 	token              atomic.Value // 存 "Bearer xxx"
-	autoRefresh        bool
-	tracing            bool
+	// refreshTokenValue 是上次登录/轮换拿到的 refresh token 明文（旧服务端不返回时为空），
+	// 续期优先用它走 /api/auth/refresh 轮换，仅在 singleflight 回调内读写。
+	refreshTokenValue string
+	autoRefresh       bool
+	tracing           bool
 
 	// headers 是客户端级自定义 header，构造期经 WithHeader/WithHeaders 填充后只读，
 	// 每个请求最后应用（Set 语义，可覆盖 SDK 自动设置的 Content-Type/Accept/Authorization）。
@@ -65,11 +67,13 @@ type Client struct {
 // Option 修改 Client 行为。
 type Option func(*Client)
 
-// WithAuth 构造时用用户名密码 POST /api/auth/login 换取 token。
+// WithAuth 构造时用用户名密码 POST /api/auth/login 换取 token，并自动开启
+// 401 自动续期（续期优先用 refresh token 轮换，失效/旧服务端则回退重新登录）。
 func WithAuth(username, password string) Option {
 	return func(c *Client) {
 		c.username = username
 		c.password = password
+		c.autoRefresh = true
 	}
 }
 
@@ -78,7 +82,8 @@ func WithBearerToken(token string) Option {
 	return func(c *Client) { c.setToken(token) }
 }
 
-// WithTokenAutoRefresh 遇到 401 且配置了 WithAuth 时自动重新登录并重试一次。
+// WithTokenAutoRefresh 兼容旧调用保留：WithAuth 已默认开启自动续期，本选项在
+// 配置了 WithAuth 时无额外效果（幂等置位，不因此产生第二次刷新）。
 func WithTokenAutoRefresh() Option {
 	return func(c *Client) { c.autoRefresh = true }
 }
@@ -196,14 +201,30 @@ func (c *Client) applyHeaders(req *http.Request) {
 	}
 }
 
-// refreshToken 用用户名密码重新登录。内部走 doNoRefresh，避免刷新递归。
-// 用 flight 包（internal/flight）合并并发的 401 刷新：同一时刻只有一个 goroutine 真正打登录接口，
-// 其余等待复用结果，防止 401 风暴时登录被并发打爆。setToken 放在 fn 里保证只执行一次。
+// refreshToken 续期 access token。内部走 DoNoRefresh 元请求，避免刷新递归。
+// 优先用上次登录/轮换拿到的 refresh token 调 /api/auth/refresh 一次性轮换（同时换回
+// 新 access 与下一枚 refresh token）；没有 refresh token（旧服务端）、刷新失败（已失效/
+// 被吊销/网络异常）时丢弃本地值，回退用户名密码 POST /api/auth/login 重新登录。
+// 用 flight 包（internal/flight）合并并发的 401 刷新：同一时刻只有一个 goroutine 真正
+// 发续期请求，其余等待复用结果，防止 401 风暴时被并发打爆，也避免重复提交同一枚
+// 一次性 refresh token 触发服务端复用检测。token 与 refresh token 都在 fn 内更新一次。
 func (c *Client) refreshToken() error {
 	if c.username == "" || c.password == "" {
 		return errors.New("http: WithAuth 需要 username/password 才能自动登录")
 	}
 	_, err, _ := c.flights.Do("refresh", func() (interface{}, error) {
+		if c.refreshTokenValue != "" {
+			out, err := c.Auth().Refresh(context.Background(), &auth.RefreshRequest{
+				RefreshToken: c.refreshTokenValue,
+			})
+			if err == nil {
+				c.setToken(out.Token)
+				c.refreshTokenValue = out.RefreshToken
+				return nil, nil
+			}
+			// refresh token 已失效/被吊销或服务端不支持该接口：清空后走重新登录兜底。
+			c.refreshTokenValue = ""
+		}
 		out, err := c.Auth().Login(context.Background(), &auth.LoginRequest{
 			Username: c.username,
 			Password: c.password,
@@ -212,17 +233,28 @@ func (c *Client) refreshToken() error {
 			return nil, err
 		}
 		c.setToken(out.Token)
+		c.refreshTokenValue = out.RefreshToken
 		return nil, nil
 	})
 	return err
 }
 
-// do 发送一次请求，401 且开启 autoRefresh 时自动重登并重试一次。
+// refreshIfTokenStale 判断 401 时是否需要续期：若当前 token 已不是失败请求使用的
+// usedToken（并发 401 中已有其他请求完成续期），直接复用新 token 重试，不再重复轮换；
+// 否则调用 refreshToken 续期一次。
+func (c *Client) refreshIfTokenStale(usedToken string) error {
+	if c.authToken() != usedToken {
+		return nil
+	}
+	return c.refreshToken()
+}
+
+// do 发送一次请求，401 且开启 autoRefresh 时自动续期并重试一次。
 func (c *Client) do(ctx context.Context, method, path string, req, resp proto.Message) error {
 	return c.doReq(ctx, method, path, req, resp, true, false)
 }
 
-// doNoRefresh 不触发自动重登，用于登录/换 token 等元请求。
+// doNoRefresh 不触发自动续期，用于登录/换取/刷新/登出等元请求。
 func (c *Client) doNoRefresh(ctx context.Context, method, path string, req, resp proto.Message) error {
 	return c.doReq(ctx, method, path, req, resp, false, false)
 }
@@ -259,8 +291,9 @@ func (c *Client) doReq(ctx context.Context, method, path string, req, resp proto
 	if body != nil {
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
-	if tok := c.authToken(); tok != "" {
-		httpReq.Header.Set("Authorization", tok)
+	usedToken := c.authToken()
+	if usedToken != "" {
+		httpReq.Header.Set("Authorization", usedToken)
 	}
 	c.applyHeaders(httpReq)
 
@@ -285,7 +318,7 @@ func (c *Client) doReq(ctx context.Context, method, path string, req, resp proto
 	data, _ := io.ReadAll(resp2.Body)
 	if ge, ok := parseGatewayError(data); ok {
 		if allowRefresh && c.autoRefresh && codes.Code(ge.Code) == codes.Unauthenticated && c.username != "" {
-			if err := c.refreshToken(); err != nil {
+			if err := c.refreshIfTokenStale(usedToken); err != nil {
 				return err
 			}
 			return c.doReq(ctx, method, path, req, resp, false, forceQuery)
@@ -409,17 +442,17 @@ func scalarString(fd protoreflect.FieldDescriptor, v protoreflect.Value) string 
 // 同时保持 Client 公共 API 零膨胀。
 type ops struct{ c *Client }
 
-// Do 执行一次 unary 调用（401 自动重登重试一次），结果反序列化进 resp。
+// Do 执行一次 unary 调用（401 自动续期重试一次），结果反序列化进 resp。
 func (o ops) Do(ctx context.Context, method, path string, req, resp proto.Message) error {
 	return o.c.do(ctx, method, path, req, resp)
 }
 
-// DoNoRefresh 执行一次 unary 调用（不触发自动重登，供登录/换 token 元请求使用），结果反序列化进 resp。
+// DoNoRefresh 执行一次 unary 调用（不触发自动续期，供登录/换取/刷新/登出等元请求使用），结果反序列化进 resp。
 func (o ops) DoNoRefresh(ctx context.Context, method, path string, req, resp proto.Message) error {
 	return o.c.doNoRefresh(ctx, method, path, req, resp)
 }
 
-// DoQuery 以 query 参数形式执行一次调用（401 自动重登重试一次），结果反序列化进 resp。
+// DoQuery 以 query 参数形式执行一次调用（401 自动续期重试一次），结果反序列化进 resp。
 func (o ops) DoQuery(ctx context.Context, method, path string, req, resp proto.Message) error {
 	return o.c.doQuery(ctx, method, path, req, resp)
 }

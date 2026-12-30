@@ -52,3 +52,21 @@ func (s *AuthSvc) Exchange(ctx context.Context, req *auth.ExchangeRequest) (*aut
 	}
 	return &out, nil
 }
+
+// Refresh POST /api/auth/refresh。
+func (s *AuthSvc) Refresh(ctx context.Context, req *auth.RefreshRequest) (*auth.RefreshResponse, error) {
+	var out auth.RefreshResponse
+	if err := s.C.DoNoRefresh(ctx, http.MethodPost, "/api/auth/refresh", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Logout POST /api/auth/logout。
+func (s *AuthSvc) Logout(ctx context.Context, req *auth.LogoutRequest) (*auth.LogoutResponse, error) {
+	var out auth.LogoutResponse
+	if err := s.C.DoNoRefresh(ctx, http.MethodPost, "/api/auth/logout", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

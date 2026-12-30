@@ -43,6 +43,28 @@ func TestOptions_Apply(t *testing.T) {
 	}
 }
 
+// WithAuth 默认开启自动续期并记录登录返回的 refresh token（不再需要显式 WithTokenAutoRefresh）。
+func TestWithAuth_AutoRefreshEnabled(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/login" {
+			_, _ = w.Write([]byte(`{"token":"tok1","refreshToken":"r1"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	c, err := NewClient(srv.URL, WithAuth("admin", "123456"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if !c.autoRefresh {
+		t.Fatal("WithAuth 应默认开启 autoRefresh")
+	}
+	if c.refreshTokenValue != "r1" {
+		t.Fatalf("refreshTokenValue = %q, want r1", c.refreshTokenValue)
+	}
+}
+
 func TestWithTimeout_CreatesClient(t *testing.T) {
 	c, err := NewClient("http://localhost:1", WithTimeout(5*time.Second))
 	if err != nil {
@@ -122,7 +144,7 @@ func TestWithTracer_PropagatesTraceContext(t *testing.T) {
 	}
 }
 
-// 全部 17 个 service 访问器都应返回非 nil 客户端（与 gRPC SDK 对齐）。
+// 全部 18 个 service 访问器都应返回非 nil 客户端（与 gRPC SDK 对齐）。
 func TestServiceAccessors_AllWired(t *testing.T) {
 	c, err := NewClient("http://localhost:1")
 	if err != nil {
@@ -138,6 +160,7 @@ func TestServiceAccessors_AllWired(t *testing.T) {
 		"Event":       c.Event(),
 		"File":        c.File(),
 		"Git":         c.Git(),
+		"Hibernate":   c.Hibernate(),
 		"Metrics":     c.Metrics(),
 		"Namespace":   c.Namespace(),
 		"Picture":     c.Picture(),

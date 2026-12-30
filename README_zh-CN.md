@@ -65,8 +65,7 @@ import (
 
 func main() {
 	c, err := http.NewClient("http://127.0.0.1:4000",
-		http.WithAuth("admin", "123456"),
-		http.WithTokenAutoRefresh(),
+		http.WithAuth("admin", "123456"), // 构造时登录，并默认开启 401 自动续期
 		http.WithTimeout(30*time.Second),
 	)
 	if err != nil {
@@ -86,9 +85,9 @@ func main() {
 
 | 选项 | 说明 |
 |---|---|
-| `WithAuth(username, password)` | 构造时通过 `POST /api/auth/login` 用账号密码换取 token |
+| `WithAuth(username, password)` | 构造时通过 `POST /api/auth/login` 换取 token，并默认开启 401 自动续期（优先 refresh token 轮换，失效/旧服务端回退重新登录） |
 | `WithBearerToken(token)` | 直接注入已签发 token（自动补 `Bearer` 前缀） |
-| `WithTokenAutoRefresh()` | 遇 401（且配置了 WithAuth）自动重登并重试一次；Login/Exchange 自身 401 原样返回 |
+| `WithTokenAutoRefresh()` | 兼容旧调用保留：WithAuth 已默认开启自动续期，无需显式传；Login/Exchange/Refresh/Logout 自身 401 原样返回 |
 | `WithHTTPClient(hc)` | 替换底层 `*http.Client`（可注入自定义 Transport） |
 | `WithHeader(key, value)` | 给每个请求附加自定义 header（构造期注入、之后不可变）；同名 header 按 Set 语义覆盖 SDK 自动生成的 `Content-Type`/`Accept`/`Authorization`（最后应用），空 key 忽略。适合透传 `X-Request-ID` 等链路头 |
 | `WithHeaders(headers)` | 批量附加自定义 header，语义与 `WithHeader` 相同 |

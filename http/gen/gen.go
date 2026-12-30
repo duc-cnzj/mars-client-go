@@ -40,9 +40,9 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// 方法级调用风格覆盖：doNoRefresh 用于登录/换 token 等元请求，避免自动刷新递归。
+// 方法级调用风格覆盖：doNoRefresh 用于登录/换 token/刷新/登出等元请求，避免自动刷新递归。
 var callStyleOverride = map[string]map[string]string{
-	"Auth": {"Login": "doNoRefresh", "Exchange": "doNoRefresh"},
+	"Auth": {"Login": "doNoRefresh", "Exchange": "doNoRefresh", "Refresh": "doNoRefresh", "Logout": "doNoRefresh"},
 }
 
 type methodData struct {

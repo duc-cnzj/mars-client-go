@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 
 	"github.com/duc-cnzj/mars-client-go/v6/http/rest"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // 本文件只放不在任何 proto 里的自定义路由（生成器覆盖不了，永远手写）：
@@ -46,26 +48,23 @@ func (f *FileAPI) UploadFile(ctx context.Context, filename string, r io.Reader) 
 	}
 	_ = mw.Close()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.c.baseURL+"/api/files", &buf)
+	p, err := f.c.doFileRequest(func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.c.baseURL+"/api/files", bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		if tok := f.c.authToken(); tok != "" {
+			req.Header.Set("Authorization", tok)
+		}
+		f.c.applyHeaders(req)
+		return req, nil
+	}, true)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	if tok := f.c.authToken(); tok != "" {
-		req.Header.Set("Authorization", tok)
-	}
-	f.c.applyHeaders(req)
-
-	resp, err := f.c.hc.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	// 接受任意 2xx（网关可能配成 200 而非 201），与 DownloadFile/CopyFromPod/doReq 的 2xx 判定语义对齐。
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, f.c.errFromStatus(resp.StatusCode, data)
-	}
+	defer p.Body.Close()
+	data, _ := io.ReadAll(p.Body)
 	var out UploadResponse
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
@@ -82,23 +81,19 @@ type DownloadInfo struct {
 // DownloadFile 下载已上传的文件，返回文件流与元信息。
 // 返回的 io.ReadCloser 由调用方负责关闭。
 func (f *FileAPI) DownloadFile(ctx context.Context, id int) (io.ReadCloser, *DownloadInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/download_file/%d", f.c.baseURL, id), nil)
+	resp, err := f.c.doFileRequest(func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/download_file/%d", f.c.baseURL, id), nil)
+		if err != nil {
+			return nil, err
+		}
+		if tok := f.c.authToken(); tok != "" {
+			req.Header.Set("Authorization", tok)
+		}
+		f.c.applyHeaders(req)
+		return req, nil
+	}, true)
 	if err != nil {
 		return nil, nil, err
-	}
-	if tok := f.c.authToken(); tok != "" {
-		req.Header.Set("Authorization", tok)
-	}
-	f.c.applyHeaders(req)
-
-	resp, err := f.c.hc.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		return nil, nil, f.c.errFromStatus(resp.StatusCode, data)
 	}
 
 	info := &DownloadInfo{Size: resp.ContentLength}
@@ -124,24 +119,20 @@ func (f *FileAPI) CopyFromPod(ctx context.Context, req *CopyFromPodRequest) (io.
 	// CopyFromPodRequest 是纯 string 平铺结构体，json.Marshal 恒不报错，错误分支丢弃。
 	data, _ := json.Marshal(req)
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, f.c.baseURL+"/api/copy_from_pod", bytes.NewReader(data))
+	resp, err := f.c.doFileRequest(func() (*http.Request, error) {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, f.c.baseURL+"/api/copy_from_pod", bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if tok := f.c.authToken(); tok != "" {
+			httpReq.Header.Set("Authorization", tok)
+		}
+		f.c.applyHeaders(httpReq)
+		return httpReq, nil
+	}, true)
 	if err != nil {
 		return nil, nil, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if tok := f.c.authToken(); tok != "" {
-		httpReq.Header.Set("Authorization", tok)
-	}
-	f.c.applyHeaders(httpReq)
-
-	resp, err := f.c.hc.Do(httpReq)
-	if err != nil {
-		return nil, nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		return nil, nil, f.c.errFromStatus(resp.StatusCode, body)
 	}
 
 	info := &DownloadInfo{Size: resp.ContentLength}
@@ -151,4 +142,33 @@ func (f *FileAPI) CopyFromPod(ctx context.Context, req *CopyFromPodRequest) (io.
 		}
 	}
 	return resp.Body, info, nil
+}
+
+// doFileRequest 发送手写自定义路由请求：任意 2xx 返回响应（调用方负责关闭 Body）；
+// 非 2xx 按 gateway 错误体映射为 codes.Error（非 gateway 体走 unexpected status 兜底）。
+// 若错误码为 Unauthenticated 且允许续期（autoRefresh 已开启且配置了用户名），
+// 自动续期后通过 buildReq 重建请求（重读缓冲 body）重试一次，语义与 doReq 一致。
+func (c *Client) doFileRequest(buildReq func() (*http.Request, error), allowRefresh bool) (*http.Response, error) {
+	usedToken := c.authToken()
+	req, err := buildReq()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	data, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	err = c.errFromStatus(resp.StatusCode, data)
+	if allowRefresh && c.autoRefresh && c.username != "" && status.Code(err) == codes.Unauthenticated {
+		if rerr := c.refreshIfTokenStale(usedToken); rerr != nil {
+			return nil, rerr
+		}
+		return c.doFileRequest(buildReq, false)
+	}
+	return nil, err
 }

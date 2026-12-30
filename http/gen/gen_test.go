@@ -350,11 +350,15 @@ func TestGenerate_EndToEnd(t *testing.T) {
 	}
 }
 
-// callStyleOverride：Auth.Login → doNoRefresh。
+// callStyleOverride：Auth 的 Login/Refresh/Logout 均 → doNoRefresh（token 生命周期元请求）。
 func TestGenerate_CallStyleOverride(t *testing.T) {
 	fd := serviceFile("gen_ov.proto", "gen.ov", "Auth",
 		method("Login", ".gen.ov.Req", ".gen.ov.Resp", false, false,
-			&annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/login"}, Body: "*"}))
+			&annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/login"}, Body: "*"}),
+		method("Refresh", ".gen.ov.Req", ".gen.ov.Resp", false, false,
+			&annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/refresh"}, Body: "*"}),
+		method("Logout", ".gen.ov.Req", ".gen.ov.Resp", false, false,
+			&annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/logout"}, Body: "*"}))
 	tmp := t.TempDir()
 	if _, err := generate(tmp, buildFiles(t, fd)); err != nil {
 		t.Fatalf("generate: %v", err)
@@ -363,8 +367,8 @@ func TestGenerate_CallStyleOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "DoNoRefresh") {
-		t.Errorf("Auth.Login 应生成 DoNoRefresh 调用\n%s", src)
+	if got := strings.Count(string(src), "DoNoRefresh"); got != 3 {
+		t.Errorf("Auth.Login/Refresh/Logout 应各生成一次 DoNoRefresh 调用，实际 %d\n%s", got, src)
 	}
 }
 

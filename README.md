@@ -66,8 +66,7 @@ import (
 
 func main() {
 	c, err := http.NewClient("http://127.0.0.1:4000",
-		http.WithAuth("admin", "123456"),
-		http.WithTokenAutoRefresh(),
+		http.WithAuth("admin", "123456"), // logs in at construction; auto-renews on 401
 		http.WithTimeout(30*time.Second),
 	)
 	if err != nil {
@@ -87,9 +86,9 @@ func main() {
 
 | Option | Effect |
 |---|---|
-| `WithAuth(username, password)` | Exchange credentials for a token via `POST /api/auth/login` at construction time |
+| `WithAuth(username, password)` | Exchange credentials for a token via `POST /api/auth/login` at construction time; auto-renewal on 401 is enabled by default (prefers refresh-token rotation, falls back to re-login when the refresh token is invalid or the server is old) |
 | `WithBearerToken(token)` | Inject an already-issued token directly (the `Bearer` prefix is added automatically) |
-| `WithTokenAutoRefresh()` | On 401 (and with WithAuth configured), re-login and retry once; a 401 from Login/Exchange itself is returned as-is |
+| `WithTokenAutoRefresh()` | Kept for backward compatibility: WithAuth already enables auto-renewal by default, so this option is not required; a 401 from Login/Exchange/Refresh/Logout itself is returned as-is |
 | `WithHTTPClient(hc)` | Replace the underlying `*http.Client` (useful for injecting a custom transport) |
 | `WithHeader(key, value)` | Attach a custom header to every request (injected at construction time, immutable afterwards); a same-named header overrides the SDK's automatic `Content-Type`/`Accept`/`Authorization` (Set semantics, applied last); an empty key is ignored. Handy for correlation IDs such as `X-Request-ID` or for passing headers through to your business logic |
 | `WithHeaders(headers)` | Attach a batch of custom headers, same semantics as `WithHeader` |

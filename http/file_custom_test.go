@@ -325,3 +325,343 @@ func TestFileSvc_DownloadFile_NoContentDisposition(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 自动续期：401 时用 refresh token 轮换并重放请求（UploadFile 需保留 multipart body）。
+
+// UploadFile 401 → refresh → 重建 body 重试成功。
+func TestFileSvc_UploadFile_AutoRefreshRetry(t *testing.T) {
+	var logins, refreshes int
+	var retryBody string
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			b, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(b), `"r1"`) {
+				t.Errorf("refresh body = %q, want 含 r1", string(b))
+			}
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/files":
+			if r.Header.Get("Authorization") != "Bearer t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			b, _ := io.ReadAll(r.Body)
+			retryBody = string(b)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":7}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	out, err := cli.File().UploadFile(context.Background(), "a.txt", strings.NewReader("content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ID != 7 {
+		t.Errorf("id = %d, want 7", out.ID)
+	}
+	if logins != 1 || refreshes != 1 {
+		t.Errorf("logins=%d refreshes=%d, want 1/1", logins, refreshes)
+	}
+	if !strings.Contains(retryBody, "content") {
+		t.Errorf("重试 body 丢了文件内容: %q", retryBody)
+	}
+	if cli.refreshTokenValue != "r2" {
+		t.Errorf("refreshTokenValue = %q, want r2", cli.refreshTokenValue)
+	}
+}
+
+// DownloadFile 401 → refresh → 重试成功。
+func TestFileSvc_DownloadFile_AutoRefreshRetry(t *testing.T) {
+	var refreshes int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/download_file/3":
+			if r.Header.Get("Authorization") != "Bearer t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			w.Header().Set("Content-Disposition", `attachment; filename="f.txt"`)
+			_, _ = w.Write([]byte("payload"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	rc, info, err := cli.File().DownloadFile(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	body, _ := io.ReadAll(rc)
+	if string(body) != "payload" {
+		t.Errorf("body = %q, want payload", string(body))
+	}
+	if info.Filename != "f.txt" {
+		t.Errorf("filename = %q, want f.txt", info.Filename)
+	}
+	if refreshes != 1 {
+		t.Errorf("refreshes = %d, want 1", refreshes)
+	}
+}
+
+// CopyFromPod 401 → refresh → 重试时 JSON body 原样保留。
+func TestFileSvc_CopyFromPod_AutoRefreshRetry(t *testing.T) {
+	var refreshes int
+	var retryBody string
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/copy_from_pod":
+			if r.Header.Get("Authorization") != "Bearer t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			b, _ := io.ReadAll(r.Body)
+			retryBody = string(b)
+			_, _ = w.Write([]byte("data"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	req := &CopyFromPodRequest{Namespace: "n", Pod: "p", Container: "c", FilePath: "/x"}
+	rc, _, err := cli.File().CopyFromPod(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	if refreshes != 1 {
+		t.Errorf("refreshes = %d, want 1", refreshes)
+	}
+	for _, want := range []string{`"namespace":"n"`, `"pod":"p"`, `"container":"c"`, `"filepath":"/x"`} {
+		if !strings.Contains(retryBody, want) {
+			t.Errorf("重试 body = %q, want 含 %s", retryBody, want)
+		}
+	}
+}
+
+// 续期失败（refresh 与回退登录都失败）：直接返回错误，不再重放原请求。
+func TestFileSvc_DoFileRequest_RefreshFails(t *testing.T) {
+	var logins, refreshes, fileCalls int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			if logins == 1 {
+				_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"bad credentials"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"refresh invalid"}`))
+		case "/api/files":
+			fileCalls++
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	_, err = cli.File().UploadFile(context.Background(), "a.txt", strings.NewReader("x"))
+	if status.Code(err) != codes.Unauthenticated {
+		t.Errorf("code = %v, want Unauthenticated", status.Code(err))
+	}
+	if refreshes != 1 || logins != 2 {
+		t.Errorf("refreshes=%d logins=%d, want 1/2", refreshes, logins)
+	}
+	if fileCalls != 1 {
+		t.Errorf("fileCalls = %d, want 1（续期失败不应重放）", fileCalls)
+	}
+}
+
+// 续期成功但重放仍返回 401：只重放一次，第二次原样返回错误。
+func TestFileSvc_DoFileRequest_RetryStillUnauthenticated(t *testing.T) {
+	var logins, refreshes, fileCalls int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/files":
+			fileCalls++
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"still unauthorized"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	_, err = cli.File().UploadFile(context.Background(), "a.txt", strings.NewReader("x"))
+	if status.Code(err) != codes.Unauthenticated {
+		t.Errorf("code = %v, want Unauthenticated", status.Code(err))
+	}
+	if logins != 1 || refreshes != 1 {
+		t.Errorf("logins=%d refreshes=%d, want 1/1（不得无限重试）", logins, refreshes)
+	}
+	if fileCalls != 2 {
+		t.Errorf("fileCalls = %d, want 2（首次 + 重放一次）", fileCalls)
+	}
+}
+
+// WithAuth 下非 401 错误不触发续期。
+func TestFileSvc_DoFileRequest_NonAuthErrorNoRefresh(t *testing.T) {
+	var logins, refreshes int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/copy_from_pod":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":3,"message":"bad req"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+
+	req := &CopyFromPodRequest{Namespace: "n", Pod: "p", Container: "c", FilePath: "/x"}
+	_, _, err = cli.File().CopyFromPod(context.Background(), req)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("code = %v, want InvalidArgument", status.Code(err))
+	}
+	if logins != 1 || refreshes != 0 {
+		t.Errorf("logins=%d refreshes=%d, want 1/0", logins, refreshes)
+	}
+}
+
+// 未配置 WithAuth（WithBearerToken）时 401 不尝试续期，原样返回 Unauthenticated。
+func TestFileSvc_DoFileRequest_BearerTokenNoRefresh(t *testing.T) {
+	var authCalls int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/auth/") {
+			authCalls++
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+	})
+	cli, err := NewClient(srv.URL, WithBearerToken("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+
+	_, _, err = cli.File().DownloadFile(context.Background(), 1)
+	if status.Code(err) != codes.Unauthenticated {
+		t.Errorf("code = %v, want Unauthenticated", status.Code(err))
+	}
+	if authCalls != 0 {
+		t.Errorf("authCalls = %d, want 0", authCalls)
+	}
+}
+
+// 401 到达时 token 已被其他请求续期：文件路由不再重复续期，直接用新 token 重放。
+func TestFileSvc_DoFileRequest_SkipsRefreshWhenTokenAlreadyRefreshed(t *testing.T) {
+	var (
+		cli      *Client
+		calls    int
+		authSeen []string
+	)
+	rt := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		authSeen = append(authSeen, req.Header.Get("Authorization"))
+		if calls == 1 {
+			cli.SetBearerToken("fresh") // 模拟其他请求已完成续期
+			return &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Body:       io.NopCloser(strings.NewReader(`{"code":16,"message":"unauthenticated"}`)),
+				Header:     http.Header{},
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("data")),
+			Header:     http.Header{},
+		}, nil
+	})
+	var err error
+	cli, err = NewClient("http://example.com",
+		WithHTTPClient(&http.Client{Transport: rt}),
+		WithTokenAutoRefresh(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.username, cli.password = "a", "b"
+	cli.SetBearerToken("stale")
+
+	rc, _, err := cli.File().DownloadFile(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("DownloadFile: %v", err)
+	}
+	defer rc.Close()
+	if calls != 2 {
+		t.Errorf("calls = %d, want 2（不得再发 login/refresh 请求）", calls)
+	}
+	if len(authSeen) != 2 || authSeen[0] != "Bearer stale" || authSeen[1] != "Bearer fresh" {
+		t.Errorf("authSeen = %v, want [Bearer stale Bearer fresh]", authSeen)
+	}
+}

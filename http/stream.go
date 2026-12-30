@@ -25,7 +25,7 @@ func (c *Client) openStream(ctx context.Context, method, path string, req proto.
 }
 
 // openStreamRefresh 建立 server-streaming 流。allowRefresh 为 true 时，若建立请求
-// 返回 401（token 过期）且配置了 WithAuth + WithTokenAutoRefresh，则刷新 token 后
+// 返回 401（token 过期）且配置了 WithAuth（已默认开启自动续期），则刷新 token 后
 // 重试一次（不递归），与 unary doReq 的自动刷新行为一致。
 func (c *Client) openStreamRefresh(ctx context.Context, method, path string, req proto.Message, allowRefresh bool) (transport.RawStream, error) {
 	u := c.baseURL + path
@@ -42,8 +42,9 @@ func (c *Client) openStreamRefresh(ctx context.Context, method, path string, req
 		return nil, err
 	}
 	httpReq.Header.Set("Accept", "text/event-stream, application/json")
-	if tok := c.authToken(); tok != "" {
-		httpReq.Header.Set("Authorization", tok)
+	usedToken := c.authToken()
+	if usedToken != "" {
+		httpReq.Header.Set("Authorization", usedToken)
 	}
 	c.applyHeaders(httpReq)
 
@@ -56,7 +57,7 @@ func (c *Client) openStreamRefresh(ctx context.Context, method, path string, req
 		resp.Body.Close()
 		if allowRefresh && c.autoRefresh && c.username != "" {
 			if ge, ok := parseGatewayError(data); ok && codes.Code(ge.Code) == codes.Unauthenticated {
-				if gerr := c.refreshToken(); gerr != nil {
+				if gerr := c.refreshIfTokenStale(usedToken); gerr != nil {
 					return nil, gerr
 				}
 				return c.openStreamRefresh(ctx, method, path, req, false)

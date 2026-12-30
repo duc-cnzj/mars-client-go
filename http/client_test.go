@@ -299,6 +299,186 @@ func TestClient_auto_refresh(t *testing.T) {
 	}
 }
 
+// do()：401 自动续期优先用 refresh token 轮换（WithAuth 默认开启，不重复登录）。
+func TestClient_auto_refresh_via_refresh_token(t *testing.T) {
+	var logins, refreshes int
+	var refreshBody string
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			b, _ := io.ReadAll(r.Body)
+			refreshBody = string(b)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/auth/info":
+			if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != "t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":1,"name":"admin"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b")) // 不传 WithTokenAutoRefresh
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale") // 模拟旧 token 过期
+
+	info, err := cli.Auth().Info(context.Background(), &auth.InfoRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "admin" {
+		t.Errorf("name = %q", info.Name)
+	}
+	if logins != 1 {
+		t.Errorf("logins = %d, want 1（续期不得重新登录）", logins)
+	}
+	if refreshes != 1 {
+		t.Errorf("refreshes = %d, want 1", refreshes)
+	}
+	if !strings.Contains(refreshBody, `"r1"`) {
+		t.Errorf("refresh 请求体 = %q, want 含 r1", refreshBody)
+	}
+	if cli.refreshTokenValue != "r2" {
+		t.Errorf("轮换后本地 refreshToken = %q, want r2", cli.refreshTokenValue)
+	}
+}
+
+// do()：Refresh 失败（401）→ 回退用户名密码重新登录并更新本地 refresh token。
+func TestClient_auto_refresh_refreshFails_FallsBackToLogin(t *testing.T) {
+	var logins, refreshes int
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			logins++
+			w.Header().Set("Content-Type", "application/json")
+			if logins == 1 {
+				_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/auth/refresh":
+			refreshes++
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"refresh invalid"}`))
+		case "/api/auth/info":
+			if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != "t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":1,"name":"admin"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	if _, err := cli.Auth().Info(context.Background(), &auth.InfoRequest{}); err != nil {
+		t.Fatalf("Info: %v", err)
+	}
+	if refreshes != 1 {
+		t.Errorf("refreshes = %d, want 1", refreshes)
+	}
+	if logins != 2 {
+		t.Errorf("logins = %d, want 2（构造登录 + 回退重新登录）", logins)
+	}
+	if cli.refreshTokenValue != "r2" {
+		t.Errorf("回退登录后本地 refreshToken = %q, want r2", cli.refreshTokenValue)
+	}
+}
+
+// 并发 401 场景：后到的 401 发现 token 已被其他请求续期，直接重试不再重复轮换 refresh token。
+func TestClient_auto_refresh_skipsWhenTokenAlreadyRefreshed(t *testing.T) {
+	var mu sync.Mutex
+	var logins, refreshes int
+	bArrived := make(chan struct{})
+	aDone := make(chan struct{})
+	var bOnce sync.Once
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/login":
+			mu.Lock()
+			logins++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"token":"t1","refreshToken":"r1"}`))
+		case "/api/auth/refresh":
+			mu.Lock()
+			refreshes++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"token":"t2","refreshToken":"r2"}`))
+		case "/api/auth/info":
+			if r.Header.Get("Authorization") != "Bearer t2" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":1,"name":"admin"}`))
+		case "/api/auth/settings":
+			if r.Header.Get("Authorization") == "Bearer t2" {
+				_, _ = w.Write([]byte(`{}`))
+				return
+			}
+			// 请求 B 先带 stale token 到达并阻塞，等请求 A 完成续期+重试后才收到迟到的 401。
+			bOnce.Do(func() { close(bArrived) })
+			<-aDone
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":16,"message":"unauthenticated"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	cli, err := NewClient(srv.URL, WithAuth("a", "b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	cli.setToken("stale")
+
+	var wg sync.WaitGroup
+	var aErr, bErr error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, bErr = cli.Auth().Settings(context.Background(), &auth.SettingsRequest{})
+	}()
+	<-bArrived // B 已带着 stale token 到达服务端
+	go func() {
+		defer wg.Done()
+		_, aErr = cli.Auth().Info(context.Background(), &auth.InfoRequest{})
+		close(aDone) // A 的 401→续期→重试已全部完成
+	}()
+	wg.Wait()
+
+	if aErr != nil || bErr != nil {
+		t.Fatalf("aErr=%v bErr=%v, want nil", aErr, bErr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if refreshes != 1 {
+		t.Errorf("refreshes = %d, want 1（后到的 401 不应重复轮换）", refreshes)
+	}
+	if logins != 1 {
+		t.Errorf("logins = %d, want 1", logins)
+	}
+}
+
 // 特殊路由：multipart 上传 POST /api/files，返回文件 ID。
 func TestFileSvc_UploadFile(t *testing.T) {
 	var contentType, reqBody string

@@ -56,12 +56,11 @@ func main() {
 	)
 	flag.Parse()
 
-	// 构造客户端：WithAuth 在构造阶段完成登录换取 token；
-	// WithTokenAutoRefresh 遇 401 自动重登并重试一次；WithTimeout 限制整体超时。
+	// 构造客户端：WithAuth 在构造阶段完成登录换取 token，并默认开启 401 自动续期
+	// （优先 refresh token 轮换，失效/旧服务端回退重新登录）；WithTimeout 限制整体超时。
 	// 想接入链路追踪再加 http.WithTracer()。
 	cli, err := http.NewClient(*baseURL,
 		http.WithAuth(*user, *pass),
-		http.WithTokenAutoRefresh(),
 		http.WithTimeout(30*time.Second),
 	)
 	if err != nil {
